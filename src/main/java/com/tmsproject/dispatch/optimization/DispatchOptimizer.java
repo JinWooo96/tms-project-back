@@ -4,6 +4,7 @@ import com.google.ortools.Loader;
 import com.google.ortools.sat.*;
 import com.tmsproject.dispatch.optimization.dto.AssignmentCandidate;
 import com.tmsproject.dispatch.optimization.dto.OptimizationResult;
+import com.tmsproject.dispatch.optimization.dto.SolveStatus;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
@@ -42,6 +43,9 @@ public class DispatchOptimizer {
     public OptimizationResult solve(List<AssignmentCandidate> candidates,
                                     List<Long> orderIds,
                                     List<Long> vehicleIds) {
+        // 측정용 스톱워치 시작. nanoTime은 "현재 시각"이 아니라 "경과 시간" 전용이라 시계 보정의 영향을 받지 않는다.
+        long startNanos = System.nanoTime();
+
         // 문제가 뭔지 기록해두는 객체 (수학 문제를 종이에 적는 단계)
         CpModel model = new CpModel();
 
@@ -102,8 +106,8 @@ public class DispatchOptimizer {
         CpSolverStatus countStatus = countSolver.solve(model);
 
         if (countStatus != CpSolverStatus.OPTIMAL && countStatus != CpSolverStatus.FEASIBLE) {
-            // 후보가 아예 없거나(candidates가 비어있음) 등, 1건도 배정할 수 없는 경우
-            return buildResultWithNoAssignments(orderIds, vehicleIds);
+            // 1단계에서 제한 시간 안에 유효한 답을 못 찾은 경우 → 전부 미배정
+            return buildResultWithNoAssignments(orderIds, vehicleIds, startNanos);
         }
         long maxAssignableCount = Math.round(countSolver.objectiveValue());
 
@@ -158,11 +162,31 @@ public class DispatchOptimizer {
                 .filter(id -> !assignedVehicleIds.contains(id))
                 .toList();
 
-        return new OptimizationResult(assignments, unassignedOrderIds, unassignedVehicleIds);
+        // 1단계(건수)와 2단계(거리) 상태 중 "약한 쪽"이 전체 결과의 품질이다.
+        // 예: 1단계가 FEASIBLE이면 "그 건수가 최대"라는 게 증명되지 않았으므로 2단계가 OPTIMAL이어도 전체는 FEASIBLE
+        SolveStatus solveStatus = SolveStatus.weakerOf(toSolveStatus(countStatus), toSolveStatus(status));
+
+        return new OptimizationResult(assignments, unassignedOrderIds, unassignedVehicleIds,
+                solveStatus, elapsedMillis(startNanos));
     }
 
     /** 1단계(배정 건수 최대화)에서부터 풀이 실패한 경우 - 전부 미배정으로 결과를 만든다. */
-    private OptimizationResult buildResultWithNoAssignments(List<Long> orderIds, List<Long> vehicleIds) {
-        return new OptimizationResult(new ArrayList<>(), orderIds, vehicleIds);
+    private OptimizationResult buildResultWithNoAssignments(List<Long> orderIds, List<Long> vehicleIds, long startNanos) {
+        return new OptimizationResult(new ArrayList<>(), orderIds, vehicleIds,
+                SolveStatus.NO_SOLUTION, elapsedMillis(startNanos));
+    }
+
+    /** OR-Tools 상태를 우리 SolveStatus로 변환한다 (OR-Tools 타입이 옵티마이저 밖으로 새지 않게 하는 경계) */
+    private SolveStatus toSolveStatus(CpSolverStatus status) {
+        return switch (status) {
+            case OPTIMAL -> SolveStatus.OPTIMAL;
+            case FEASIBLE -> SolveStatus.FEASIBLE;
+            default -> SolveStatus.NO_SOLUTION;   // INFEASIBLE, UNKNOWN, MODEL_INVALID 등
+        };
+    }
+
+    /** 시작 시점부터 지금까지 걸린 시간(ms) */
+    private long elapsedMillis(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000;
     }
 }

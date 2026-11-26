@@ -166,6 +166,12 @@ public class DispatchService {
         // 2. 배차 추천 로직 실행
         OptimizationResult optimizationResult = dispatchOptimizer.solve(candidates, orderIds, vehicleIds);
 
+        // 운영 중 성능 관찰용 로그: 규모(주문·차량·후보 수)와 풀이 품질·시간을 함께 남긴다
+        log.info("배차 추천 완료 - 주문 {}건, 차량 {}대, 후보 {}건 → 배정 {}건, 상태 {}, {}ms",
+                orderIds.size(), vehicleIds.size(), candidates.size(),
+                optimizationResult.assignments().size(),
+                optimizationResult.solveStatus(), optimizationResult.solveMillis());
+
         List<DispatchRecommendationResponse.Item> items = optimizationResult.assignments().stream()
                 .map(assignment -> new DispatchRecommendationResponse.Item(
                         assignment.orderId(),

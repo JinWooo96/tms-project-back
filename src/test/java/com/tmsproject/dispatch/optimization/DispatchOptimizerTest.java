@@ -3,6 +3,7 @@ package com.tmsproject.dispatch.optimization;
 import com.tmsproject.dispatch.optimization.dto.AssignmentCandidate;
 import com.tmsproject.dispatch.optimization.dto.OptimizationResult;
 import com.tmsproject.dispatch.optimization.dto.OptimizationResult.Assignment;
+import com.tmsproject.dispatch.optimization.dto.SolveStatus;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -156,6 +157,22 @@ public class DispatchOptimizerTest {
         assertThat(totalDistance(result)).isEqualTo(101.0);
     }
 
+    @Test
+    @DisplayName("작은 문제는 최적(OPTIMAL)으로 풀리고, 계산 시간이 기록된다")
+    void smallProblem_isSolvedOptimally_andReportsTime() {
+        // given: 주문 2건, 차량 2대 (정리본 10.5 예시)
+        List<AssignmentCandidate> candidates = List.of(
+                candidate(1L, 10L, 5.0), candidate(1L, 20L, 20.0),
+                candidate(2L, 10L, 8.0), candidate(2L, 20L, 30.0)
+        );
+
+        // when
+        OptimizationResult result = optimizer.solve(candidates, List.of(1L, 2L), List.of(10L, 20L));
+
+        // then: 이 정도 규모는 제한 시간(5초) 안에 최적임이 증명되어야 한다
+        assertThat(result.solveStatus()).isEqualTo(SolveStatus.OPTIMAL);
+        assertThat(result.solveMillis()).isGreaterThanOrEqualTo(0L);
+    }
 
     // ---------- 테스트 도우미 ----------
 
