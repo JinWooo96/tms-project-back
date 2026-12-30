@@ -13,7 +13,7 @@ import java.util.List;
  * v2 할당, 그리디, v3 경로 최적화가 모두 이 시나리오에서 출발해야 같은 문제로 비교할 수 있다.
  * <p>
  * 엔티티를 사용하지 않는 이유 :
- * 옵티마이저는 ID로 주문과 차량을 구분하는데, 그건 DB에 저장해야 생김.
+ * 옵티마이저는 ID로 주문과 차량을 구분하는데, 엔티티의 ID는 DB에 저장해야 생김.
  * 그래서 데이터는 record로 들고, 용량 판단은 실제 엔티티에 맡긴다.
  */
 public record Scenario(long seed, List<OrderSpec> orders, List<VehicleSpec> vehicles) {
