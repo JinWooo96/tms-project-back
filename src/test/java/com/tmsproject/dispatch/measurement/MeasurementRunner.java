@@ -41,6 +41,9 @@ public class MeasurementRunner {
     private final GreedyAssigner requestOrder = new GreedyAssigner(Strategy.REQUEST_ORDER);
     private final GreedyAssigner shortestFirst = new GreedyAssigner(Strategy.SHORTEST_FIRST);
 
+    /** 측정한 코드의 커밋 번호. 확인할 수 없으면 몇 분을 재기 전에 바로 멈추도록 객체를 만들 때 읽는다. */
+    private final String measuredCode = codeVersion();
+
     /** 측정 규모 (주문 수 x 차량 수) */
     private record Scale(int orders, int vehicles) {
         String label() {
@@ -195,7 +198,7 @@ public class MeasurementRunner {
 
                 | 주문 x 차량 | 비교 대상 | 비교한 시나리오 | 최적화(km) | 그리디(km) | 절감률 |
                 |---|---|---|---|---|---|
-                %s""".formatted(LABEL, LocalDate.now(), codeVersion(),
+                %s""".formatted(LABEL, LocalDate.now(), measuredCode,
                 System.getProperty("os.name"), System.getProperty("os.arch"),
                 Runtime.getRuntime().availableProcessors(), System.getProperty("java.version"),
                 SEED_COUNT, timeRows, countRows, distanceRows);
@@ -212,10 +215,18 @@ public class MeasurementRunner {
         List<String> command = new ArrayList<>(List.of("git"));
         command.addAll(List.of(args));
         try {
-            Process process = new ProcessBuilder(command).start();
-            return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-        } catch (IOException e) {
-            return "확인 불가 (git 실행 실패)";
+            // git이 출력한 오류 메시지는 콘솔에 그대로 보여 준다.
+            Process process = new ProcessBuilder(command)
+                    .redirectError(ProcessBuilder.Redirect.INHERIT)
+                    .start();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            // git은 실패해도 예외가 나지 않고 종료 코드로만 알려 준다. (0이 아니면 실패)
+            if (process.waitFor() != 0) {
+                throw new IllegalStateException("커밋 번호를 확인할 수 없습니다. 콘솔의 git 오류를 확인해 주십시오.");
+            }
+            return output;
+        } catch (IOException | InterruptedException e) {
+            throw new IllegalStateException("git을 실행할 수 없습니다.", e);
         }
     }
 }
