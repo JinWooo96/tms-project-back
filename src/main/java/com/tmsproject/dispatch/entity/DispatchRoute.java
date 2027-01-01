@@ -38,6 +38,10 @@ public class DispatchRoute {
     @Column(name = "route_status", nullable = false, length = 20)
     private RouteStatus routeStatus;
 
+    // 차고지 출발 일시. 정류장별 예상 도착 시각의 기준이 된다.
+    @Column(name = "departure_at", nullable = false)
+    private LocalDateTime departureAt;
+
     // 총 이동거리(km). V1 스키마의 DECIMAL(8,2)와 정밀도를 일치시킨다. (최대 999,999.99KM)
     @Column(name = "total_distance_km", precision = 8, scale = 2)
     private BigDecimal totalDistanceKm;
@@ -55,9 +59,16 @@ public class DispatchRoute {
     @OneToMany(mappedBy = "dispatchRoute", fetch = FetchType.LAZY)
     private List<Dispatch> dispatchList = new ArrayList<>();
 
+    // 방문 순서대로 정렬된 정류장들. 정류장은 경로 없이 존재할 수 없으므로 경로를 저장할 때 함께 저장한다.
+    @OneToMany(mappedBy = "dispatchRoute", fetch = FetchType.LAZY, cascade = CascadeType.PERSIST)
+    @OrderBy("stopSequence ASC")
+    private List<RouteStop> stops = new ArrayList<>();
+
     @Builder
-    private DispatchRoute(Vehicle vehicle, BigDecimal totalDistanceKm, Integer totalDurationMin) {
+    private DispatchRoute(Vehicle vehicle, LocalDateTime departureAt,
+                          BigDecimal totalDistanceKm, Integer totalDurationMin) {
         this.vehicle = vehicle;
+        this.departureAt = departureAt;
         this.totalDistanceKm = totalDistanceKm;
         this.totalDurationMin = totalDurationMin;
         this.routeStatus = RouteStatus.CONFIRMED;
@@ -66,17 +77,21 @@ public class DispatchRoute {
     }
 
     /**
-     * 이 경로를 확정하면서, 소속될 배차들을 방문 순서대로 함께 확정한다.
-     *
-     * @param dispatchesInOrder   방문 순서대로 정렬된 Dispatch 목록 (인덱스 0이 1번째 방문지)
-     * @param estimatedArrivalAts dispatchesInOrder와 같은 순서의 예상 도착 시각 목록
+     * 이 경로를 확정하면서, 소속될 배차들을 함께 확정한다.
+     * 방문 순서는 여기서 정하지 않는다. addStop()으로 추가한 정류장이 순서를 갖는다.
      */
-    public void confirmWith(List<Dispatch> dispatchesInOrder, List<LocalDateTime> estimatedArrivalAts) {
-        for (int i = 0; i < dispatchesInOrder.size(); i++) {
-            dispatchesInOrder.get(i).confirmWithinRoute(this, i + 1, estimatedArrivalAts.get(i));
+    public void confirmWith(List<Dispatch> dispatches) {
+        for (Dispatch dispatch : dispatches) {
+            dispatch.confirmWithinRoute(this);
         }
-        this.dispatchList.addAll(dispatchesInOrder);
+        this.dispatchList.addAll(dispatches);
         this.vehicle.markAsAssigned(); // 차량 상태 변경은 경로 전체에 대해 딱 한 번만
+    }
+
+    /** 정류장을 방문 순서대로 추가한다. 순서 번호는 추가한 차례대로 1부터 매긴다. */
+    public void addStop(RouteStop stop) {
+        stop.assignTo(this, this.stops.size() + 1);
+        this.stops.add(stop);
     }
 
     /**
@@ -85,7 +100,7 @@ public class DispatchRoute {
      */
     public void cancel() {
         // 이미 취소된 경로를 다시 취소하면, 그 사이 같은 차량이 다른 경로에 배정된 경우
-        // 그 차량의 AVAILABLE로 잘못 되돌리게 된다. 상태 전이는 CONFIRMED -> CANCELLED 한 번만 허용한다.
+        // 그 차량을 AVAILABLE로 잘못 되돌리게 된다. 상태 전이는 CONFIRMED -> CANCELLED 한 번만 허용한다.
         if (this.routeStatus == RouteStatus.CANCELLED) {
             throw new BusinessException(ErrorCode.ROUTE_ALREADY_CANCELLED);
         }
@@ -95,16 +110,4 @@ public class DispatchRoute {
         }
         this.vehicle.markAsAvailable(); // 차량 상태 복구도 경로 전체에 대해 딱 한 번만
     }
-
-    /**
-     * 경로 전체를 취소한다. 소속된 모든 배차를 함께 취소하고, 차량 상태를 원상복구한다.
-     * (1차 범위에서는 경로 안 특정 배차만 취소하는 "부분 취소"는 지원하지 않는다.)
-     */
-//    public void cancel() {
-//        this.routeStatus = RouteStatus.CANCELLED;
-//        for (Dispatch dispatch : this.dispatchList) {
-//            dispatch.cancelWithinRoute();
-//        }
-//        this.vehicle.markAsAvailable(); // 차량 상태 복구도 경로 전체에 대해 딱 한 번만
-//    }
 }

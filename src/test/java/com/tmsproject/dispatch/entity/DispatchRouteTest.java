@@ -27,8 +27,8 @@ class DispatchRouteTest {
     static final String VEHICLE_NO = "12가0001";
 
     @Test
-    @DisplayName("경로 확정 시 소속 배차 전부가 방문순서대로 확정되고, 차량은 한 번만 ASSIGNED로 바뀐다")
-    void confirmWith_confirmsAllDispatchesInOrder() {
+    @DisplayName("경로 확정 시 소속 배차 전부가 확정되고, 차량은 한 번만 ASSIGNED로 바뀐다")
+    void confirmWith_confirmsAllDispatches() {
         // given: 한 차량에 주문 3건
         Vehicle vehicle = vehicle1Ton(VEHICLE_NO); // 차량 한대 생성
         List<TransportOrder> orders = List.of(order(), order(), order()); // 주문 리스트 생성
@@ -39,12 +39,12 @@ class DispatchRouteTest {
         LocalDateTime start = LocalDateTime.of(2026, 11, 16, 9, 0); // 시작 시간 생성
 
         // when: 차량 상태를 배차마다 바꿨다면 두 번째 배차에서 VEHICLE_NOT_AVAILABLE 예외가 났을 것
-        route.confirmWith(dispatches, List.of(start, start.plusMinutes(30), start.plusMinutes(60))); // 예상 도착시간
+        route.confirmWith(dispatches);
 
         // then
         assertThat(route.getRouteStatus()).isEqualTo(RouteStatus.CONFIRMED);
         assertThat(route.getDispatchList()).hasSize(3);
-        assertThat(dispatches).extracting(Dispatch::getSequence).containsExactly(1, 2, 3);
+        assertThat(dispatches).extracting(Dispatch::getDispatchRoute).containsOnly(route);
         assertThat(dispatches).extracting(Dispatch::getDispatchStatus).containsOnly(DispatchStatus.CONFIRMED);
         assertThat(orders).extracting(TransportOrder::getStatus).containsOnly(OrderStatus.DISPATCHED);
         assertThat(vehicle).extracting(Vehicle::getStatus).isEqualTo(VehicleStatus.ASSIGNED);
@@ -105,7 +105,39 @@ class DispatchRouteTest {
         assertThat(vehicle.getStatus()).isEqualTo(VehicleStatus.ASSIGNED);
     }
 
+    @Test
+    @DisplayName("정류장은 추가한 차례대로 1번부터 순서가 매겨지고, 주문 1건의 상차와 하차가 따로 기록된다")
+    void addStop_assignsSequenceInOrder() {
+        Vehicle vehicle = vehicle1Ton(VEHICLE_NO);
+        Dispatch dispatch = Dispatch.builder().transportOrder(order()).vehicle(vehicle).build();
+        DispatchRoute route = DispatchRoute.builder().vehicle(vehicle).build();
+
+        route.addStop(stop(StopType.START, null));
+        route.addStop(stop(StopType.PICKUP, dispatch));
+        route.addStop(stop(StopType.DELIVERY, dispatch));
+        route.addStop(stop(StopType.RETURN, null));
+
+        assertThat(route.getStops()).extracting(RouteStop::getStopSequence).containsExactly(1, 2, 3, 4);
+        assertThat(route.getStops()).extracting(RouteStop::getStopType)
+                .containsExactly(StopType.START, StopType.PICKUP, StopType.DELIVERY, StopType.RETURN);
+        assertThat(route.getStops()).extracting(RouteStop::getDispatchRoute).containsOnly(route);
+    }
+
+    @Test
+    @DisplayName("상차·하차에 배차가 없거나, 차고지에 배차가 있으면 정류장을 만들 수 없다")
+    void routeStop_typeAndDispatchMismatch_throws() {
+        Dispatch dispatch = Dispatch.builder().transportOrder(order()).vehicle(vehicle1Ton(VEHICLE_NO)).build();
+
+        assertThatThrownBy(() -> stop(StopType.PICKUP, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> stop(StopType.START, dispatch)).isInstanceOf(IllegalArgumentException.class);
+    }
+
     // ---------- 테스트 도우미 ----------
+
+    /** 종류와 배차만 지정한 정류장 (거리·시각은 이 테스트의 관심사가 아니므로 비워 둔다) */
+    private RouteStop stop(StopType type, Dispatch dispatch) {
+        return RouteStop.builder().stopType(type).dispatch(dispatch).build();
+    }
 
     /** 주어진 차량과 주문들로 확정된 경로를 만든다 (방문 예정 시각은 30분 간격) */
     private DispatchRoute confirmedRoute(Vehicle vehicle, List<TransportOrder> orders) {
@@ -113,11 +145,7 @@ class DispatchRouteTest {
                 .map(o -> Dispatch.builder().transportOrder(o).vehicle(vehicle).build())
                 .toList();
         DispatchRoute route = DispatchRoute.builder().vehicle(vehicle).build();
-        LocalDateTime start = LocalDateTime.now();
-        List<LocalDateTime> arrivals = java.util.stream.IntStream.range(0, dispatches.size())
-                .mapToObj(i -> start.plusMinutes(30L * i))
-                .toList();
-        route.confirmWith(dispatches, arrivals);
+        route.confirmWith(dispatches);
         return route;
     }
 }

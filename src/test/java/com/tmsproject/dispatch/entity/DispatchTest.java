@@ -82,8 +82,7 @@ class DispatchTest {
         Dispatch dispatch1 = Dispatch.builder().transportOrder(order1).vehicle(vehicle).build();
         Dispatch dispatch2 = Dispatch.builder().transportOrder(order2).vehicle(vehicle).build();
         DispatchRoute route = DispatchRoute.builder().vehicle(vehicle).build();
-        LocalDateTime now = LocalDateTime.now();
-        route.confirmWith(List.of(dispatch1, dispatch2), List.of(now, now.plusHours(1)));
+        route.confirmWith(List.of(dispatch1, dispatch2));
 
         // when & then: 그중 하나만 단건 취소하려 하면 막혀야 한다
         assertThatThrownBy(dispatch1::cancel)

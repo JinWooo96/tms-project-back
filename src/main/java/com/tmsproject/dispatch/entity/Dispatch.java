@@ -51,16 +51,8 @@ public class Dispatch {
     @Column(name = "dispatch_status", nullable = false, length = 20)
     private DispatchStatus dispatchStatus;
 
-    // 추후 경로 최적화 확장용. 1차에서는 사용하지 않음 (항상 null)
-    @Column(name = "sequence")
-    private Integer sequence;
-
     @Column(name = "assigned_at")
     private LocalDateTime assignedAt;
-
-    // v3 신규: 이 배차(주문)의 예상 도착(방문) 일시. 경로 확정 시 계산되어 저장된다.
-    @Column(name = "estimated_arrival_at")
-    private LocalDateTime estimatedArrivalAt;
 
     // 상속 받지 않고 직접 선언
     @CreatedDate
@@ -112,14 +104,12 @@ public class Dispatch {
      * 차량 상태 변경은 개별 배차가 아니라 DispatchRoute가 "경로 전체에 대해 딱 한 번"만 책임진다.
      * 이 메서드는 DispatchRoute.confirmWith() 내부에서만 호출된다.
      *
-     * @param route               이 배차가 속하는 경로
-     * @param sequence            이 경로 안에서의 방문 순서 (1부터 시작)
-     * @param estimatedArrivalAt  계산된 예상 도착(방문) 일시
+     * 방문 순서와 예상 시각은 배차가 아니라 RouteStop이 갖는다. (주문 1건 = 상차 + 하차, 방문이 2번이므로)
+     *
+     * @param route 이 배차가 속하는 경로
      */
-    public void confirmWithinRoute(DispatchRoute route, int sequence, LocalDateTime estimatedArrivalAt) {
+    public void confirmWithinRoute(DispatchRoute route) {
         this.dispatchRoute = route;
-        this.sequence = sequence;
-        this.estimatedArrivalAt = estimatedArrivalAt;
         this.dispatchStatus = DispatchStatus.CONFIRMED;
         this.assignedAt = LocalDateTime.now();
         this.transportOrder.markAsDispatched(); // 주문 상태 변경은 배차마다 각각 필요하다
